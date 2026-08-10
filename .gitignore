@@ -1,0 +1,12 @@
+# compiled binaries (no extension)
+annealing_temperature
+make_testcase
+a.out
+*.o
+
+# generated I/O
+input/
+outputs/
+output.txt
+input.txt
+datas*.txt
