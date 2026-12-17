@@ -33,17 +33,6 @@ template<typename T>void view(const set<T>& s) {for (const auto& e : s) {view(e)
 template<typename T>void view(const unordered_set<T>& s) {for (const auto& e : s) {view(e);cerr << " ";} cerr << endl;}
 template<typename T1, typename T2>void view(const map<T1, T2>& mp){for (const auto& e : mp) {view(e);cerr << " ";} cerr << endl;}
 
-#define DEBUG
-
-#ifdef DEBUG
-constexpr bool DEBUGMODE = true;
-#else
-constexpr bool DEBUGMODE = false;
-#endif
-
-ofstream wrt;
-string outputfile = "output.txt", inputfile = "input.txt";
-
 
 unsigned int randxor(){
     static unsigned int x = 123456789, y = 362436069, z = 521288629, w = 88675123;
@@ -577,13 +566,6 @@ constexpr uint32_t hash_map_capacity = 16 * 3 * beam_width;
 struct Solver{
     vector<beam_search::Action> ans;
     void input(){
-        if (DEBUGMODE){
-            ifstream in(inputfile);
-            cin.rdbuf(in.rdbuf());
-
-        }else{
-
-        }
     }
 
     void output(){
@@ -604,11 +586,9 @@ struct Solver{
 };
 
 int main(){
-    wrt.open(outputfile, ios::out);
     ios_base::sync_with_stdio(false);
     cin.tie(nullptr);
     Solver solver;
     solver.run();
-    wrt.close();
     return 0;
 }

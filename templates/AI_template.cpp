@@ -15,19 +15,19 @@ int randint(int a, int b) {return(a + randxor() % (b - a));}
 struct Timer {
     public:
         Timer(int limit){
-            start = chrono::high_resolution_clock::now();
+            start = chrono::steady_clock::now();
             goal = start + chrono::milliseconds(limit);
         }
 
         inline double rate(){
-            return (chrono::high_resolution_clock::now() - start).count() / (double)(goal - start).count();
+            return (chrono::steady_clock::now() - start).count() / (double)(goal - start).count();
         }
 
-        inline int get_time(){return (chrono::high_resolution_clock::now() - start).count() / 1e6;}
+        inline int get_time(){return chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now() - start).count();}
 
     private:
-        chrono::high_resolution_clock::time_point start;
-        chrono::high_resolution_clock::time_point goal;  
+        chrono::steady_clock::time_point start;
+        chrono::steady_clock::time_point goal;  
 };
 
 //variable

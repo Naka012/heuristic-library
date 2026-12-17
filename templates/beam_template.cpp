@@ -4,20 +4,19 @@
 #pragma GCC optimize("O3")
 #pragma GCC optimize("unroll-loops")
 #include <bits/stdc++.h>
-#define rep(i, n) for (ll i = 0; i < (n); i++)
-#define srep(i, s, n) for (ll i = s; i < (n); i++)
+#define rep(i, n) for (int i = 0; i < (n); ++i)
+#define srep(i, s, n) for (ll i = s; i < (n); ++i)
 #define len(x) ((int)(x).size())
 #define all(x) (x).begin(), (x).end()
 using namespace std;
 template<typename T> using vc = vector<T>;
 template<typename T> using vv = vc<vc<T>>;
-template<typename T> using vvv = vv<vc<T>>;
 using vi = vc<int>;using vvi = vv<int>; using vvvi = vv<vi>;
 using ll = long long;using vl = vc<ll>;using vvl = vv<ll>; using vvvl = vv<vl>;
 using ld = long double; using vld = vc<ld>; using vvld = vc<vld>; using vvvld = vc<vvld>;
 using uint = unsigned int;
 using ull = unsigned long long;
-const ld pi = acos(-1.0);
+const ld pi = 3.141592653589793;
 const int inf = 0x3f3f3f3f;
 const ll INF = 0x3f3f3f3f3f3f3f3f;
 // const ll mod = 1000000007;
@@ -28,21 +27,11 @@ inline bool inside(ll y, ll x, ll H, ll W) {return 0 <= (y) and (y) < (H) and 0 
 template<typename T>void view(const T& e) {cerr << e;}
 template<typename T1, typename T2>void view(const pair<T1, T2>& p) {cerr << "{" << p.first << ", " << p.second << "}";}
 template<typename T>void view(const vc<T>& v) {for (const auto& e : v) {view(e);cerr << " ";} cerr << endl;}
-template<typename T>void view(const vv<T>& vv) {for (const auto& v : vv) {view(v);cerr << " ";} cerr << endl;}
+template<typename T>void view(const vv<T>& vv) {for (const auto& v : vv) {view(v);} cerr << endl;}
 template<typename T>void view(const set<T>& s) {for (const auto& e : s) {view(e);cerr << " ";} cerr << endl;}
+template<typename T>void view(const multiset<T>& s) {for (const auto& e : s) {view(e);cerr << " ";} cerr << endl;}
 template<typename T>void view(const unordered_set<T>& s) {for (const auto& e : s) {view(e);cerr << " ";} cerr << endl;}
 template<typename T1, typename T2>void view(const map<T1, T2>& mp){for (const auto& e : mp) {view(e);cerr << " ";} cerr << endl;}
-
-#define DEBUG
-
-#ifdef DEBUG
-constexpr bool DEBUGMODE = true;
-#else
-constexpr bool DEBUGMODE = false;
-#endif
-
-ofstream wrt;
-string outputfile = "output.txt", inputfile = "input.txt";
 
 
 unsigned int randxor(){
@@ -52,252 +41,84 @@ unsigned int randxor(){
 }
 int randint(int a, int b) {return(a + randxor() % (b - a));}
 
-using innt = int16_t;
-
-//variable
-constexpr int TIME_LIMIT = 1990;
-constexpr int PoolSize = 5e5;
-constexpr int HashMapLen = 1e7 + 1;
-constexpr int BEAM_WIDETH = 500;
-constexpr int TURN = 90;
-
 struct Timer {
     public:
         Timer(int limit){
-            start = chrono::high_resolution_clock::now();
+            start = chrono::steady_clock::now();
             goal = start + chrono::milliseconds(limit);
         }
 
         inline double rate(){
-            return (chrono::high_resolution_clock::now() - start).count() / (double)(goal - start).count();
+            return (chrono::steady_clock::now() - start).count() / (double)(goal - start).count();
         }
 
-        inline int get_time(){return (chrono::high_resolution_clock::now() - start).count() / 1e6;}
+        inline int get_time(){return chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now() - start).count();}
 
     private:
-        chrono::high_resolution_clock::time_point start;
-        chrono::high_resolution_clock::time_point goal;  
+        chrono::steady_clock::time_point start;
+        chrono::steady_clock::time_point goal;  
 };
 
-template<class T, int CAP> struct CapArr {
-    int sz = 0;
-    T arr[CAP];
-    CapArr() {}
-    
-    T& operator[](int i) { return arr[i]; }
-    const T& operator[](int i) const { return arr[i]; }
-    void push_back(const T& x){
-        arr[sz] = x;
-        sz++;
-    }
+//variable
+constexpr int TIME_LIMIT = 1990;
+constexpr int HashMapLen = 1e7;
+constexpr int N = 40;
+constexpr int K = 5;
+int dx[4] = {1, 0, -1, 0}, dy[4] = {0, 1, 0, -1};
+unsigned int zobrist[N * N][K];
 
-    void pop_back(){sz--;}
+constexpr int WIDTH = 2000;
 
-    void resize(int x){sz = x;}
-
-    void clear(){sz = 0;}
-
-    void shuffle(){
-        rep(i, sz - 1) swap(arr[i], arr[i + randint(0, sz - i)]);
-    }
-
-    template<int nCAP> void copy(const CapArr<T, nCAP> &A){
-        memcpy(arr, A.arr, sizeof(T) * A.sz);
-        sz = A.sz;
-    }
-
-    void sort(){std::sort(arr, arr + sz);}
-
-	void insert(int index, const T* mem, int size) {
-		if (index == sz) {
-			memcpy(arr + index, mem, sizeof(T) * size);
-			sz += size;
-		}
-		else {
-			memmove(arr + index + size, arr + index, sizeof(T) * (sz - index));
-			memcpy(arr + index, mem, sizeof(T) * size);
-			sz += size;
-		}
-	}
-    
-    void multi_insert(int index, const T& val, int count) {
-        // if (sz + count > CAP) return;
-    
-        if (index != sz) {
-            memmove(arr + index + count, arr + index, sizeof(T) * (sz - index));
-        }
-    
-        std::fill(arr + index, arr + index + count, val);
-        sz += count;
-    }
-
-	void remove(int start, int end) {
-		int size = end - start;
-		memmove(arr + start, arr + end, sizeof(T) * (sz - end));
-		sz -= size;
-	}
-
-	void RemoveInsert(int start, int end, const T* p, int size) {
-		int newEnd = start + size;
-		if (sz - end > 0 && newEnd != end) {
-			memmove(arr + newEnd, arr + end, sizeof(T) * (sz - end));
-		}
-
-		memcpy(arr + start, p, sizeof(T) * size);
-
-		sz -= end - start;
-		sz += size;
-	}
-
-    const T back(){return arr[sz - 1];}
-    const int size()const{return sz;}
-};
-
-struct Action {
-    int h;
-    Action(){
-    }
-    Action(){}
-    
-    void decode(){
-    }
-};
+array<string, N> rawA;
+array<char, N * N> A;
 
 struct State {
-    innt score;
-    uint32_t hash;
-    CapArr<Action, TURN> operation;
-    void operator=(const State& other){
-        score = other.score;
-        hash = other.hash;
-        operation.copy<TURN>(other.operation);
-    }
+    array<char, N * N> Grid;
+    int score;
+    unsigned int hash = 0;
     friend bool operator>(const State& u, const State& v){return u.score > v.score;}
     friend bool operator<(const State& u, const State& v){return u.score < v.score;}
 };
 
-struct Node {
-    int score;
-    int idx;
-    Node(){}
-    Node(int score, int idx) : score(score), idx(idx){}
-    friend bool operator>(const Node& u, const Node& v){return u.score > v.score;}
-    friend bool operator<(const Node& u, const Node& v){return u.score < v.score;}
-    friend bool operator>=(const Node& u, const Node& v){return u.score >= v.score;}
-    friend bool operator<=(const Node& u, const Node& v){return u.score <= v.score;}
+struct Action {
+    int xydc;
+    Action(int x, int y, int d, int c) {
+        xydc = x | (y << 8) | (d << 16) | (c << 24);
+    }
+
+    tuple<int, int, int, int> decode(){
+        return {xydc & 255, (xydc >> 8) & 255, (xydc >> 16) & 255, xydc >> 24};
+    }
 };
 
-template<class T> struct BeamQueue { // score を最小化
-    public : 
-        BeamQueue() {}
+vector Tree(1, vector<tuple<int, int, unsigned int, Action>>());
 
-        T operator[](int i)const{return q[i];}
-
-        inline void push(const T x) {
-            if (q.size() < sz) {
-                q.push_back(x);
-                int id = q.size() - 1;
-                while (id > 0) {
-                    int parent = (id - 1) / 2;
-                    if (q[parent] >= q[id]) break;
-                    swap(q[parent], q[id]);
-                    id = parent;
-                }
-            }else if (x < q[0]) {
-                q[0] = x;
-                int id = 0;
-                while (true) {
-                    int left = 2 * id + 1;
-                    int right = 2 * id + 2;
-                    int largest = id;
-    
-                    if (left < q.size() && q[left] > q[largest]) largest = left;
-                    if (right < q.size() && q[right] > q[largest]) largest = right;
-    
-                    if (largest == id) break;
-                    swap(q[id], q[largest]);
-                    id = largest;
-                }
-            }
-        }
-
-        void clear(){q.clear();}
-
-        int size()const{return len(q);}
-        
-    private :
-        CapArr<T, BEAM_WIDETH> q;
-};
-
-template<class T> struct BeamQueue { // score を最大化
-    public : 
-        BeamQueue() {}
-
-        T operator[](int i)const{return q[i];}
-
-        void push(const T& x) {
-            if (q.size() < BEAM_WIDETH) {
-                q.push_back(x);
-                int id = q.size() - 1;
-                while (id > 0) {
-                    int parent = (id - 1) / 2;
-                    if (q[parent] <= q[id]) break;
-                    swap(q[parent], q[id]);
-                    id = parent;
-                }
-            } else if (x > q[0]) {
-                q[0] = x;
-                int id = 0;
-                while (true) {
-                    int left = 2 * id + 1;
-                    int right = 2 * id + 2;
-                    int smallest = id;
-    
-                    if (left < q.size() && q[left] < q[smallest]) smallest = left;
-                    if (right < q.size() && q[right] < q[smallest]) smallest = right;
-    
-                    if (smallest == id) break;
-                    swap(q[id], q[smallest]);
-                    id = smallest;
-                }
-            }
-        }
-
-        void clear(){q.clear();}
-
-        int size()const{return len(q);}
-
-    private :
-        CapArr<T, BEAM_WIDETH> q;
-};
-
+// open addressing (linear probing)
+// clear() は世代を進めるだけ(255回に1回だけ全消去)。世代が違う要素は空きとして扱う
 template <class Key, class T>
 struct HashMap {
     public:
-        explicit HashMap() {
-            memset(valid_, 0, HashMapLen);
-            // rep(i, HashMapLen) valid_[i] = false;
-        }
+        explicit HashMap() {}
 
         // 戻り値
         // - 存在するならtrue、存在しないならfalse
         // - index
         inline pair<bool,int> get_index(Key key) const {
             Key i = key % HashMapLen;
-            while (valid_[i]) {
+            while (stamp_[i] == gen_) {
                 if (data_[i].first == key) {
-                    return {true, i};
+                    return {true, (int)i};
                 }
                 if (++i == HashMapLen) {
                     i = 0;
                 }
             }
-            return {false, i};
+            return {false, (int)i};
         }
 
         // 指定したindexにkeyとvalueを格納する
         void set(int i, Key key, T value) {
-            valid_[i] = true;
+            stamp_[i] = gen_;
             data_[i] = {key, value};
         }
 
@@ -306,57 +127,127 @@ struct HashMap {
             return data_[i].second;
         }
 
+        // 全要素を削除する
+        void clear() {
+            if (++gen_ == 0) {
+                memset(stamp_, 0, sizeof(stamp_));
+                gen_ = 1;
+            }
+        }
+
     private:
-        bool valid_[HashMapLen];
+        uint8_t gen_ = 1;
+        uint8_t stamp_[HashMapLen] = {};
         pair<Key,T> data_[HashMapLen];
 };
 
-HashMap<uint32_t, int> beam_hashs;
-BeamQueue<Node> Queue[TURN];
-State ObjectPool[PoolSize];
-int PoolIdx = 0;
-
-CapArr<Action, TURN> ans;
+HashMap<unsigned int, int> beam_hashs;
 
 struct Solver{
 
+    vector<State> lasts;
+
+    vector<Action> ans;
+
     void input(){
-        if (DEBUGMODE){
-            ifstream in(inputfile);
-            cin.rdbuf(in.rdbuf());
-        }else{
-        }
+        int a; cin >> a >> a;
+        rep(i, N) cin >> rawA[i];
     }
-    
+
     void init(){
-        ObjectPool[PoolIdx].score = 0, ObjectPool[PoolIdx].hash = 0;
-        Queue[0].push({ObjectPool[PoolIdx].score, PoolIdx});
-        PoolIdx++;
+        rep(i, N) rep(j, N) rep(k, K) zobrist[i * N + j][k] = randxor();
+        rep(i, N) rep(j, N) A[i * N + j] = rawA[i][j] - '0';
+
+        State S;
+        S.score = 0;
+        S.hash = 0;
+        rep(i, N * N){
+            S.Grid[i] = 0;
+            S.hash ^= zobrist[i][0];
+            if (A[i] == 0) S.score++;
+        }
+        lasts.emplace_back(S);
+    }
+
+    void beam(){
+        for (int turn = 1;; ++turn){
+            bool fin = false;
+
+            int threshold = -1;
+            Tree.push_back({});
+            auto& cands = Tree.back();
+            beam_hashs.clear();  // 重複除去はターンごと(消さないと表が埋まり続け、get_index が止まらなくなる)
+
+            for (int t = lasts.size() - 1; t >= 0; t--){
+                rep(i, N) rep(j, N) if (A[i * N + j] != lasts[t].Grid[i * N + j]) rep(k, 4) if (randint(0, 3)){
+                    int myscore = lasts[t].score;
+                    unsigned int myhash = lasts[t].hash;
+                    int xi = i - dx[k], xj = j - dy[k];
+                    if (!inside(xi, xj, N, N)) continue;
+                    if (inside(xi, xj, N, N) && A[i * N + j] == A[xi * N + xj] && lasts[t].Grid[i * N + j] == lasts[t].Grid[xi * N + xj]) continue;
+                    rep(w, N){
+                        int ni = i + dx[k] * w, nj = j + dy[k] * w;
+                        if (!inside(ni, nj, N, N) || lasts[t].Grid[i * N + j] != lasts[t].Grid[ni * N + nj]) break;
+                        myhash ^= zobrist[ni * N + nj][lasts[t].Grid[ni * N + nj]] ^ zobrist[ni * N + nj][A[i * N + j]];
+                        if (lasts[t].Grid[ni * N + nj] == A[ni * N + nj]) myscore--;
+                        if (A[ni * N + nj] == A[i * N + j]) myscore++;
+                    }
+                    if (myscore < threshold) continue;
+                    auto [exist, id] = beam_hashs.get_index(myhash);
+                    if (!exist){
+                        cands.emplace_back(myscore, t, myhash, Action(i, j, k, A[i * N + j]));
+                        beam_hashs.set(id, myhash, turn);
+                    }
+
+                    if (cands.size() > 2 * WIDTH){
+                        partial_sort(cands.begin(), cands.begin() + WIDTH, cands.end(), [](const auto& a, const auto& b){
+                            return get<0>(a) > get<0>(b);
+                        });
+                        cands.erase(cands.begin() + WIDTH, cands.end());
+                        threshold = get<0>(cands.back());
+                    }
+                }
+            }
+
+            sort(cands.begin(), cands.end(), [](const auto& a, const auto& b){
+                return get<0>(a) > get<0>(b);
+            });
+            if (cands.size() > WIDTH) cands.erase(cands.begin() + WIDTH, cands.end());
+
+            vector<State> nws;
+            rep(s, cands.size()){
+                auto [myscore, t, myhash, act] = cands[s];
+                State nw = lasts[t];
+                nw.score = myscore;
+                nw.hash = myhash;
+                auto [i, j, k, c] = act.decode();
+                rep(w, N){
+                    int ni = i + dx[k] * w, nj = j + dy[k] * w;
+                    if (!inside(ni, nj, N, N) || lasts[t].Grid[i * N + j] != lasts[t].Grid[ni * N + nj]) break;
+                    nw.Grid[ni * N + nj] = A[i * N + j];
+                }
+                nws.emplace_back(nw);
+            }
+
+            fin = (get<0>(Tree.back()[0]) == N * N);
+            if (fin) break;
+            swap(nws, lasts);
+        }
+        
+        int t = 0;
+        for (int i = Tree.size() - 1; i > 0; i--){
+            auto [score, last, hash, act] = Tree[i][t];
+            ans.push_back(act);
+            t = last;
+        }
+        reverse(all(ans));
     }
 
     void output(){
-        if (DEBUGMODE){
-        }else{
-        }
-    }
-
-    inline bool transition(State &s, int turn){
-        if (true){
-            ans.copy(s.operation);
-            return true;
-        }
-        return false;
-    }
-
-    void beam(Timer &timer){
-        rep(turn, TURN){
-            // cerr << turn << " " << len(Queue[turn]) << endl;
-            rep(i, len(Queue[turn])){
-                auto x = Queue[turn][i];
-                // if (i < 10) cerr << (int)(x.score) << " ";
-                if (transition(ObjectPool[x.idx], turn)) return;
-            }
-            // cerr << endl;
+        string dir = "DRUL";
+        for (auto act : ans){
+            auto [x, y, d, c] = act.decode();
+            cout << x << ' ' << y << ' ' << dir[d] << ' ' << c << '\n';
         }
     }
 
@@ -364,17 +255,15 @@ struct Solver{
         Timer timer(TIME_LIMIT);
         input();
         init();
-        beam(timer);
+        beam();
         output();
     }
 };
 
 int main(){
-    wrt.open(outputfile, ios::out);
     ios_base::sync_with_stdio(false);
     cin.tie(nullptr);
     Solver solver;
     solver.run();
-    wrt.close();
     return 0;
 }

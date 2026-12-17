@@ -32,18 +32,6 @@ template<typename T>void view(const multiset<T>& s) {for (const auto& e : s) {vi
 template<typename T>void view(const unordered_set<T>& s) {for (const auto& e : s) {view(e);cerr << " ";} cerr << endl;}
 template<typename T1, typename T2>void view(const map<T1, T2>& mp){for (const auto& e : mp) {view(e);cerr << " ";} cerr << endl;}
 
-#define DEBUG
-
-#ifdef DEBUG
-constexpr bool DEBUGMODE = true;
-#else
-constexpr bool DEBUGMODE = false;
-#endif
-
-ifstream in;
-ofstream wrt;
-string outputfile = "output.txt", inputfile = "input.txt";
-
 
 unsigned int randxor(){
     static unsigned int x = 123456789, y = 362436069, z = 521288629, w = 88675123;
@@ -55,19 +43,19 @@ int randint(int a, int b) {return(a + randxor() % (b - a));}
 struct Timer {
     public:
         Timer(int limit){
-            start = chrono::high_resolution_clock::now();
+            start = chrono::steady_clock::now();
             goal = start + chrono::milliseconds(limit);
         }
 
         inline double rate(){
-            return (chrono::high_resolution_clock::now() - start).count() / (double)(goal - start).count();
+            return (chrono::steady_clock::now() - start).count() / (double)(goal - start).count();
         }
 
-        inline int get_time(){return (chrono::high_resolution_clock::now() - start).count() / 1e6;}
+        inline int get_time(){return chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now() - start).count();}
 
     private:
-        chrono::high_resolution_clock::time_point start;
-        chrono::high_resolution_clock::time_point goal;  
+        chrono::steady_clock::time_point start;
+        chrono::steady_clock::time_point goal;  
 };
 
 double log_table[70000];
@@ -124,7 +112,7 @@ struct State {
 };
 
 State simulated_annealing(const Config& config, State state) {
-    State best;
+    State best = state;
     Timer timer(config.time_limit);
     int roop = 0;
     double tmp = config.start_temp;
@@ -157,6 +145,7 @@ State simulated_annealing(const Config& config, State state) {
             }
         }
     }
+    if (best.score > state.score) best = state;
     cerr << "roop : " << roop << endl;
     cerr << "score : " << best.score << endl;
     rep(i, transition_num) cerr << "transition" << i << " conversion rate : " << fixed << setprecision(4) << success_count[i] / (double)transition_count[i] * 100 << " %  " << success_count[i] << " / " << transition_count[i] << endl;
@@ -168,12 +157,6 @@ State simulated_annealing(const Config& config, State state) {
 struct Solver{
     simulated_annealing::State ans;
     void input(){
-        if (DEBUGMODE){
-            in.open(inputfile);
-            cin.rdbuf(in.rdbuf());
-            wrt.open(outputfile);
-            cout.rdbuf(wrt.rdbuf());
-        }
     }
 
     void init(){
