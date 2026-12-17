@@ -1,167 +1,250 @@
-#include <vector>
-#include <algorithm>
-#include <cassert>
+// https://github.com/Naka012/heuristic-library/blob/main/templates/best_beam_search.cpp
+// 木上のビームサーチ (差分更新, 1ターンずつ進む)  参考: https://trap.jp/post/2920/
+//
+// 状態は1つだけ持ち、apply / revert で前ターンの候補を順に辿りながら展開する。
+// 候補の並び(親の番号の昇順)は崩さず、残す候補に active を立てるだけにする。
+// 選別は展開しながら行う: 上位 W 個を残し、同じハッシュは評価の良い方だけ残す。
+//
+// ---- 使い方 ----
+// struct Action { ... };                     // 1手。revert に要る情報も入れる。小さく保つ
+// struct State {
+//     void apply(const Action& a);           // 1手進める
+//     void revert(const Action& a);          // apply の逆
+//     void expand(auto& p);                  // 今の節点から出る手を列挙する
+//         // p.score, p.hash        : 今の節点の評価値とハッシュ
+//         // p.push(a, score, hash) : 子を候補に出す (score は大きいほど良い)
+//         // p.push(a, score)       : 重複除去しないで出す
+//         // p.finish(a, score)     : a で完成する。そのターンで打ち切り、score 最大の完成手順を返す
+// };
+// auto res = beam::search<Action>(state, score0, hash0, max_turn, width);
+//     評価値の型は long long。別の型(operator< があればよい)なら beam::search<Action, Score>(...)
+//     width : int か、ターン番号 -> 幅 の関数 (beam::TimeWidth など)
+//     res.path     : 手順 (max_turn 手、finish で終わったときはその手数)
+//     res.score    : その評価値
+//     res.finished : finish で終わったか
+//     res.found    : 手順が見つかったか (候補が途中で尽きると false)
+//
+// ---- 例: 格子を T 手歩き、初めて踏んだマスの値の和を最大化 ----
+// struct Action { uint8_t d, take; };
+// struct State {
+//     int p; uint64_t h; vector<char> vis;
+//     void apply(const Action& a) { h ^= ZP[p]; p = nb[p][a.d]; h ^= ZP[p]; if (a.take) vis[p] = 1, h ^= ZV[p]; }
+//     void revert(const Action& a) { if (a.take) vis[p] = 0, h ^= ZV[p]; h ^= ZP[p]; p = nb[p][a.d ^ 1]; h ^= ZP[p]; }
+//     void expand(auto& q) {
+//         for (int d = 0; d < 4; d++) {
+//             int np = nb[p][d]; if (np < 0) continue;
+//             uint8_t take = !vis[np];
+//             q.push({(uint8_t)d, take}, q.score + (take ? V[np] : 0), h ^ ZP[p] ^ ZP[np] ^ (take ? ZV[np] : 0));
+//         }
+//     }
+// };
+// auto res = beam::search<Action>(st, 0, st.h, T, beam::TimeWidth(1800, T, 100));
 
-namespace fast_beam {
+#include <bits/stdc++.h>
 
-// 内部で状態遷移を管理するコアクラス（ユーザーは直接触りません）
-template <typename State, typename Node, typename Cand>
-class BeamSearchCore {
-private:
-    State state;
-    std::vector<Node> trace;
-    std::vector<Node> tour, next_tour;
-    std::vector<int> leaf, next_leaf;
-    std::vector<Cand> cand, next_cand;
+namespace beam {
 
-public:
-    BeamSearchCore(const State& initial_state, const Cand& initial_cand, int max_beam_width) 
-        : state(initial_state) {
-        leaf = {0};
-        cand = {initial_cand};
-        
-        // メモリ再確保を防ぐための事前割り当て（定数倍高速化）
-        size_t reserve_size = max_beam_width * 15; // 経験則に基づく余裕を持ったサイズ
-        trace.reserve(max_beam_width);
-        tour.reserve(reserve_size);
-        next_tour.reserve(reserve_size);
-        leaf.reserve(max_beam_width + 1);
-        next_leaf.reserve(max_beam_width + 1);
-        cand.reserve(max_beam_width);
-        next_cand.reserve(max_beam_width * 10); // 1状態からの平均展開数に合わせて調整
-    }
+using Hash = uint64_t;
 
-    void step() {
-        int turn = trace.size();
-        trace.push_back(cand.back().to_node()); // 長さ調整のダミー
+// 上位 cap 個を保持する。同じハッシュは評価の良い方だけ残す
+// 2*cap 個たまったら上位 cap 個に詰め、cap 番目の評価以下は以後捨てる
+template<class Score>
+struct Selector {
+    struct E { Score s; Hash h; int cid; };
+    struct Slot { Hash key; int val; uint32_t stamp; };
+    int cap = 0, bits = 0, n = 0;
+    bool thr_on = false;
+    Score thr{};
+    uint32_t gen = 0;
+    std::vector<E> buf;
+    std::vector<Slot> tab;      // ハッシュ -> buf の位置 (世代つき open addressing)
 
-        if (turn == 0) {
-            state.expand(cand[0], 0, next_cand);
-            std::swap(cand, next_cand);
-            return;
+    void clear(int w) {
+        cap = std::max(w, 1);
+        if ((int)buf.size() < 2 * cap) {
+            buf.resize(2 * cap);
+            for (bits = 1; (1 << bits) < 4 * cap; bits++) {}
+            tab.assign(1 << bits, Slot{0, 0, 0}), gen = 0;
         }
-
-        next_tour.clear();
-        next_leaf.clear();
-        next_cand.clear();
-
-        int f = 0;
-        int li = leaf.size() - 1;
-
-        for (auto it = cand.rbegin(); it != cand.rend(); ++it) {
-            if (!it->active) continue;
-
-            // 1. LCAまでの距離計算
-            int lca = 0;
-            int current_leaf = leaf[li];
-            for (int i = li - 1; i >= it->leaf_idx; --i) {
-                lca = std::max(lca, current_leaf - leaf[i]);
-                current_leaf = leaf[i];
-            }
-
-            // 2. revertで巻き戻し
-            for (int i = turn + f - 1; i >= turn - lca; --i) {
-                state.revert(trace[i]);
-            }
-            f = 1;
-
-            // 3. 帰りがけ順の記録
-            next_tour.insert(next_tour.end(), trace.begin() + turn - lca, trace.end());
-            trace[turn] = it->to_node();
-
-            // 4. 高速経路コピー
-            int prog = 0;
-            for (int i = it->leaf_idx; i < li; ++i) {
-                int w0 = leaf[i];
-                int w1 = leaf[i + 1];
-                int rank = w1 - w0;
-                if (prog < rank) {
-                    std::copy(tour.begin() + w0, tour.begin() + (w1 - prog), trace.begin() + (turn - rank));
-                    prog = rank;
-                }
-            }
-
-            // 5. applyで状態を進める
-            for (int i = turn - lca; i <= turn; ++i) {
-                state.apply(trace[i]);
-            }
-
-            // 6. 次の候補を展開（State側に実装されたexpandを呼ぶ）
-            state.expand(*it, next_leaf.size(), next_cand);
-            next_leaf.push_back(next_tour.size());
-            li = it->leaf_idx;
-        }
-
-        std::swap(tour, next_tour);
-        std::swap(leaf, next_leaf);
-        std::swap(cand, next_cand);
+        n = 0, thr_on = false;
+        next_gen();
     }
-
-    // ビーム幅の刈り込み
-    void keep_top_k(int beam_width) {
-        if (cand.empty()) return;
-
-        // 全て非アクティブにリセット
-        for (auto& c : cand) c.active = false;
-
-        int k = std::min<int>(beam_width, cand.size());
-        
-        // スコアの高い順に上位K個を先頭に集める（完全ソートを避けて高速化）
-        // ※Cand型で operator> が定義されている必要があります
-        std::nth_element(cand.begin(), cand.begin() + k - 1, cand.end(), 
-            [](const Cand& a, const Cand& b) { return a > b; });
-
-        // 上位K個をアクティブ化し、不要な要素を削除
-        cand.resize(k);
-        for (int i = 0; i < k; ++i) {
-            cand[i].active = true;
+    void next_gen() {
+        if (++gen == 0) { for (auto& t : tab) t.stamp = 0; gen = 1; }
+    }
+    int pos(Hash h) const { return (h * 0x9E3779B97F4A7C15ULL) >> (64 - bits); }
+    void shrink() {     // 上位 cap 個に詰める
+        if (n <= cap) return;
+        std::nth_element(buf.begin(), buf.begin() + cap - 1, buf.begin() + n, [](const E& a, const E& b) { return b.s < a.s; });
+        n = cap, thr = buf[cap - 1].s, thr_on = true;
+        next_gen();
+        int m = (1 << bits) - 1;
+        for (int j = 0; j < n; j++) {
+            int p = pos(buf[j].h);
+            while (tab[p].stamp == gen) p = (p + 1) & m;
+            tab[p] = {buf[j].h, j, gen};
         }
     }
-
-    // 最良候補の経路復元
-    std::vector<Node> restore_best() const {
-        if (cand.empty()) return {};
-
-        // candはnth_elementにより、0番目に最大（最良）要素が来るとは限らないため探す
-        auto best_it = std::max_element(cand.begin(), cand.end(), 
-            [](const Cand& a, const Cand& b) { return b > a; }); // a < b (aよりbが大きい)
-        
-        int best_idx = std::distance(cand.begin(), best_it);
-
-        std::vector<Node> ret(trace.begin() + 1, trace.end());
-        int len = ret.size();
-        int prog = 0;
-        
-        for (int i = cand[best_idx].leaf_idx; i < (int)leaf.size() - 1; ++i) {
-            int w0 = leaf[i];
-            int w1 = leaf[i + 1];
-            int rank = w1 - w0;
-            if (prog < rank) {
-                std::copy(tour.begin() + w0, tour.begin() + (w1 - prog), ret.begin() + (len - rank));
-                prog = rank;
-            }
+    // 評価 s, ハッシュ h の候補(番号 cid)を入れる。入れたら true
+    bool push(const Score& s, Hash h, int cid) {
+        if (thr_on && !(thr < s)) return false;
+        int m = (1 << bits) - 1, p = pos(h);
+        for (; tab[p].stamp == gen; p = (p + 1) & m) {
+            if (tab[p].key != h) continue;
+            E& e = buf[tab[p].val];
+            if (!(e.s < s)) return false;
+            e.s = s, e.cid = cid;
+            return true;
         }
-        ret.push_back(cand[best_idx].to_node());
-        return ret;
+        buf[n] = {s, h, cid};
+        tab[p] = {h, n, gen};
+        if (++n == 2 * cap) shrink();
+        return true;
     }
 };
 
-// ユーザーが呼び出すメイン関数
-template <typename State, typename Node, typename Cand>
-std::vector<Node> run(
-    int max_turn, 
-    int beam_width, 
-    const State& initial_state, 
-    const Cand& initial_cand
-) {
-    BeamSearchCore<State, Node, Cand> bs(initial_state, initial_cand, beam_width);
-    
-    for (int turn = 0; turn < max_turn; ++turn) {
-        bs.step();
-        bs.keep_top_k(beam_width);
+template<class Action, class Score>
+struct Result {
+    std::vector<Action> path;
+    Score score{};
+    bool found = false, finished = false;
+};
+
+template<class State, class Action, class Score>
+struct Searcher {
+    struct Cand {
+        Action act;
+        int leaf;
+        Score score;
+        Hash hash;
+        bool active;
+    };
+    struct Best {
+        Action act{};
+        Score score{};
+        bool found = false, dirty = false;
+        std::vector<Action> path;
+    };
+    State st;
+    std::vector<Action> trace, tour, next_tour;     // trace[1..turn]: 根から今の節点までの手 (trace[0] は番兵)
+    std::vector<int> leaf, next_leaf;               // leaf[k]: k 番目に展開した節点までの tour の長さ
+    std::vector<Cand> cand, next_cand;
+    Selector<Score> sel;
+    int turn = 0;
+    bool last = false;
+    Hash uniq = 0;
+    Best best, fin;
+
+    struct Pusher {
+        Searcher& bs;
+        const Score& score;
+        Hash hash;
+        int leaf;
+        void push(const Action& a, const Score& s, Hash h) {
+            if (bs.last) bs.note(bs.best, a, s);
+            else if (bs.sel.push(s, h, bs.next_cand.size())) bs.next_cand.push_back({a, leaf, s, h, false});
+        }
+        void push(const Action& a, const Score& s) {
+            Hash h = ++bs.uniq * 0x9E3779B97F4A7C15ULL;
+            h = (h ^ (h >> 31)) * 0xBF58476D1CE4E5B9ULL;
+            push(a, s, h ^ (h >> 29));
+        }
+        void finish(const Action& a, const Score& s) { bs.note(bs.fin, a, s); }
+    };
+
+    explicit Searcher(const State& s) : st(s) {}
+
+    void note(Best& b, const Action& a, const Score& s) {
+        if (b.found && !(b.score < s)) return;
+        b.act = a, b.score = s, b.found = b.dirty = true;
     }
-    
-    return bs.restore_best();
+    void expand(const Score& score, Hash hash) {    // 今の節点を展開し、更新された最良手順だけ写す
+        Pusher p{*this, score, hash, (int)next_leaf.size()};
+        st.expand(p);
+        for (Best* b : {&best, &fin}) {
+            if (!b->dirty) continue;
+            b->path.assign(trace.begin() + 1, trace.begin() + turn + 1);
+            b->path.push_back(b->act);
+            b->dirty = false;
+        }
+    }
+    Result<Action, Score> result(Best& b, bool finished) {
+        return {std::move(b.path), b.score, b.found, finished};
+    }
+
+    template<class F>
+    Result<Action, Score> run(const Score& score0, Hash hash0, int max_turn, F&& width) {
+        trace.assign(1, Action{}), tour.clear(), leaf.assign(1, 0), cand.clear();
+        for (turn = 0; turn < max_turn; turn++) {
+            last = turn == max_turn - 1;
+            next_tour.clear(), next_leaf.clear(), next_cand.clear();
+            sel.clear(width(turn));
+            if (turn == 0) {
+                expand(score0, hash0);
+                next_leaf.push_back(0);
+            } else {
+                trace.push_back(Action{});
+                int f = 0, li = (int)leaf.size() - 1;      // li: 今いる節点(前ターンに最後に展開した節点)
+                for (int ci = (int)cand.size() - 1; ci >= 0; ci--) {
+                    const Cand& c = cand[ci];
+                    if (!c.active) continue;
+                    // li と c の親との LCA までの深さ
+                    int lca = 0;
+                    for (int i = li - 1; i >= c.leaf; i--) lca = std::max(lca, leaf[i + 1] - leaf[i]);
+                    for (int i = turn + f - 1; i >= turn - lca; i--) st.revert(trace[i]);
+                    f = 1;
+                    next_tour.insert(next_tour.end(), trace.begin() + turn - lca, trace.end());
+                    trace[turn] = c.act;
+                    for (int i = c.leaf, prog = 0; i < li; i++) {   // c の親の手順のうち LCA より下を写す
+                        int rank = leaf[i + 1] - leaf[i];
+                        if (prog < rank) {
+                            std::copy(tour.begin() + leaf[i], tour.begin() + leaf[i + 1] - prog, trace.begin() + turn - rank);
+                            prog = rank;
+                        }
+                    }
+                    for (int i = turn - lca; i <= turn; i++) st.apply(trace[i]);
+                    expand(c.score, c.hash);
+                    next_leaf.push_back(next_tour.size());
+                    li = c.leaf;
+                }
+            }
+            if (fin.found) return result(fin, true);
+            if (last || sel.n == 0) break;
+            sel.shrink();
+            for (int j = 0; j < sel.n; j++) next_cand[sel.buf[j].cid].active = true;
+            std::swap(tour, next_tour), std::swap(leaf, next_leaf), std::swap(cand, next_cand);
+        }
+        return result(best, false);
+    }
+};
+
+template<class Action, class Score = long long, class State, class W>
+Result<Action, Score> search(const State& st, std::type_identity_t<Score> score0, Hash hash0, int max_turn, W width) {
+    Searcher<State, Action, Score> s(st);
+    if constexpr (std::is_integral_v<W>) return s.run(score0, hash0, max_turn, [width](int) { return (int)width; });
+    else return s.run(score0, hash0, max_turn, width);
 }
 
-} // namespace fast_beam
+// 残り時間を残りターンに均等に配るように幅を決める (ターン数が決まっている問題向け)
+// 1ターンの時間が幅に比例するとみて、直前のターンの時間から次の幅を決める (1回の変化は 0.5〜2 倍)
+struct TimeWidth {
+    using clk = std::chrono::steady_clock;
+    clk::time_point start = clk::now(), prev = start;
+    double limit_ms;
+    int max_turn, w, wmin, wmax;
+    TimeWidth(double limit_ms, int max_turn, int w0, int wmin = 1, int wmax = 1 << 20)
+        : limit_ms(limit_ms), max_turn(max_turn), w(w0), wmin(wmin), wmax(wmax) {}
+    int operator()(int turn) {
+        auto now = clk::now();
+        double el = std::chrono::duration<double, std::milli>(now - start).count();
+        double dt = std::chrono::duration<double, std::milli>(now - prev).count();
+        prev = now;
+        if (turn > 0 && dt > 1e-3) {
+            double per_turn = (limit_ms - el) / std::max(1, max_turn - turn);
+            w = (int)std::clamp(w * per_turn / dt, w * 0.5, w * 2.0 + 1);
+        }
+        return w = std::clamp(w, wmin, wmax);
+    }
+};
+
+} // namespace beam
