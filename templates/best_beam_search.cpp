@@ -18,7 +18,10 @@
 // };
 // auto res = beam::search<Action>(state, score0, hash0, max_turn, width);
 //     評価値の型は long long。別の型(operator< があればよい)なら beam::search<Action, Score>(...)
-//     width : int か、ターン番号 -> 幅 の関数 (beam::TimeWidth など)
+//     width : int か、(ターン番号, 前のターンに展開した節点数) -> 幅 の関数 (beam::TimeWidth など)。ターン番号 -> 幅 でもよい
+//     途中で完成する問題: 完成する手だけ push の代わりに finish を呼ぶ。max_turn は手数の上限
+//         完成しなければ res.finished = false で、res.path は評価最大の途中の手順。0手で完成済みなら先に処理する
+//         TimeWidth の max_turn には見込みの手数(幅1で解いたときの手数など)を渡す。上限を渡すと時間を使い切らない
 //     res.path     : 手順 (max_turn 手、finish で終わったときはその手数)
 //     res.score    : その評価値
 //     res.finished : finish で終わったか
@@ -178,7 +181,8 @@ struct Searcher {
         for (turn = 0; turn < max_turn; turn++) {
             last = turn == max_turn - 1;
             next_tour.clear(), next_leaf.clear(), next_cand.clear();
-            sel.clear(width(turn));
+            if constexpr (std::is_invocable_v<F&, int, int>) sel.clear(width(turn, turn ? (int)leaf.size() : 0));
+            else sel.clear(width(turn));
             if (turn == 0) {
                 expand(score0, hash0);
                 next_leaf.push_back(0);
@@ -225,8 +229,10 @@ Result<Action, Score> search(const State& st, std::type_identity_t<Score> score0
     else return s.run(score0, hash0, max_turn, width);
 }
 
-// 残り時間を残りターンに均等に配るように幅を決める (ターン数が決まっている問題向け)
-// 1ターンの時間が幅に比例するとみて、直前のターンの時間から次の幅を決める (1回の変化は 0.5〜2 倍)
+// 残り時間を max_turn までの残りターンに均等に配るように幅を決める
+// 直前のターンの時間と展開した節点数から、1ターンが配分に収まる節点数を次の幅にする (1回の変化は 0.5〜2 倍)
+// 幅でなく実際の節点数で測るので、重複除去などで候補が幅に満たないうちも幅が膨らまない
+// max_turn は見込みでよい。超えたあとは幅を増やさない (時間が尽きたら半分ずつ減らす)
 struct TimeWidth {
     using clk = std::chrono::steady_clock;
     clk::time_point start = clk::now(), prev = start;
@@ -234,14 +240,15 @@ struct TimeWidth {
     int max_turn, w, wmin, wmax;
     TimeWidth(double limit_ms, int max_turn, int w0, int wmin = 1, int wmax = 1 << 20)
         : limit_ms(limit_ms), max_turn(max_turn), w(w0), wmin(wmin), wmax(wmax) {}
-    int operator()(int turn) {
+    int operator()(int turn, int n) {     // n: 前のターンに展開した節点数
         auto now = clk::now();
         double el = std::chrono::duration<double, std::milli>(now - start).count();
         double dt = std::chrono::duration<double, std::milli>(now - prev).count();
         prev = now;
         if (turn > 0 && dt > 1e-3) {
             double per_turn = (limit_ms - el) / std::max(1, max_turn - turn);
-            w = (int)std::clamp(w * per_turn / dt, w * 0.5, w * 2.0 + 1);
+            double hi = turn < max_turn ? w * 2.0 + 1 : w;
+            w = (int)std::clamp(n * per_turn / dt, w * 0.5, hi);
         }
         return w = std::clamp(w, wmin, wmax);
     }
