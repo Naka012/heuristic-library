@@ -1,3 +1,5 @@
+// https://github.com/Naka012/heuristic-library/blob/main/templates/Bitboard.cpp
+
 // (⁠◕⁠ᴗ⁠◕⁠✿⁠)
 
 // #pragma GCC target("avx2")

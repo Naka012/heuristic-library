@@ -1,3 +1,6 @@
+// https://github.com/Naka012/heuristic-library/blob/main/templates/MyArray.cpp
+// 出典 (IndexSet): https://topcoder-tomerun.hatenablog.jp/entry/2021/06/12/134643
+
 #include <bits/stdc++.h>
 #pragma GCC target("avx2")
 #pragma GCC optimize("O3")

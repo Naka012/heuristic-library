@@ -1,5 +1,7 @@
 // https://github.com/Naka012/heuristic-library/blob/main/templates/best_beam_search.cpp
-// 木上のビームサーチ (差分更新, 1ターンずつ進む)  参考: https://trap.jp/post/2920/
+// 参考: https://trap.jp/post/2920/
+
+// 木上のビームサーチ (差分更新, 1ターンずつ進む)
 //
 // 状態は1つだけ持ち、apply / revert で前ターンの候補を順に辿りながら展開する。
 // 候補の並び(親の番号の昇順)は崩さず、残す候補に active を立てるだけにする。

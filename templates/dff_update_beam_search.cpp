@@ -1,3 +1,6 @@
+// https://github.com/Naka012/heuristic-library/blob/main/templates/dff_update_beam_search.cpp
+// 出典 (beam_search): https://eijirou-kyopro.hatenablog.com/entry/2024/02/01/115639
+
 // (◕ᴗ◕✿)
 
 // #pragma GCC target("avx2")

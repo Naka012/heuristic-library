@@ -1,3 +1,5 @@
+// https://github.com/Naka012/heuristic-library/blob/main/templates/AI_template.cpp
+
 // (◕ᴗ◕✿)
 
 #pragma GCC optimize("O3")

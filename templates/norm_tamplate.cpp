@@ -1,3 +1,5 @@
+// https://github.com/Naka012/heuristic-library/blob/main/templates/norm_tamplate.cpp
+
 // (◕ᴗ◕✿)
 
 // #pragma GCC target("avx2")

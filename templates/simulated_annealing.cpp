@@ -1,3 +1,5 @@
+// https://github.com/Naka012/heuristic-library/blob/main/templates/simulated_annealing.cpp
+
 // (◕ᴗ◕✿)
 
 // #pragma GCC target("avx2")
